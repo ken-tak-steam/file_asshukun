@@ -16,7 +16,7 @@
 <div class="app">
   <header>
     <div class="brand-icon" aria-hidden="true">↓</div>
-    <div><div class="eyebrow">ちょっと便利な、学校の道具。</div><h1>ファイル圧縮君<span class="version">v1.0</span></h1></div>
+    <div><div class="eyebrow">ちょっと便利な、学校の道具。</div><h1>ファイル圧縮君<span class="version">v1.1</span></h1></div>
     <span class="privacy">● 外部通信なし</span>
   </header>
   <main>
@@ -54,15 +54,15 @@
           <div class="settings-grid">
             <label>画像の保存形式<select id="image-format"><option value="image/jpeg">JPEG（透過部分は白色）</option><option value="image/webp">WebP（透過を保持）</option><option value="image/png">PNG（画質変更なし・縮小のみ）</option></select></label>
             <label>画像の長辺の上限<select id="image-size"><option value="auto">圧縮の強さに合わせる</option><option value="0">元の大きさ</option><option value="3840">3,840 px</option><option value="2400">2,400 px</option><option value="1600">1,600 px</option><option value="1024">1,024 px</option></select></label>
-            <label>PDFの処理方法<select id="pdf-mode"><option value="keep">文字・リンクを保持（削減は控えめ）</option><option value="raster">ページを画像化（文字検索・リンクを失う）</option></select></label>
+            <label>PDFの処理方法<select id="pdf-mode"><option value="keep">文字・リンクを残して画像を圧縮（おすすめ）</option><option value="lossless">画質を変えずに再保存（縮みにくい）</option><option value="raster">ページごと画像化して圧縮（文字検索・リンクは不可）</option></select></label>
             <label>動画の長辺の上限<select id="video-size"><option value="auto">圧縮の強さに合わせる</option><option value="1920">1,920 px</option><option value="1280">1,280 px</option><option value="854">854 px</option><option value="640">640 px</option></select></label>
           </div>
-          <p id="pdf-warning" class="small warning" hidden>PDFを画像化します。文字選択・検索・リンク・フォーム・しおり・添付ファイルは引き継ぎません。必要な場合は「文字・リンクを保持」を選んでください。</p>
+          <p id="pdf-warning" class="small warning" hidden>PDFを画像化します。文字選択・検索・リンク・フォーム・しおり・添付ファイルは引き継ぎません。必要な場合は「文字・リンクを残して画像を圧縮」を選んでください。</p>
           <label class="check"><input id="keep-smaller" type="checkbox" checked>圧縮後に大きくなった場合は、元ファイルを使う</label>
         </div>
         <label class="suffix-label">保存名に付ける文字<input id="suffix" type="text" value="_圧縮" maxlength="40" autocomplete="off"><small>例：写真_圧縮.jpg。処理後に1件ずつ別名へ変更できます。</small></label>
       </fieldset>
-      <div class="important-note"><strong>対応範囲について</strong><p>圧縮率はファイルによって変わります。JPEG・MP4・MP3など、すでに圧縮されたファイルは小さくならないことがあります。</p><p>動画・音声は再生時間と同程度の処理時間が必要です。処理中はこの画面を開いたままにしてください。出力は対応ブラウザに応じてMP4／WebM、M4A／WebM音声になります。MP3形式での出力には対応していません。</p><p>画像のアニメーションは最初の1コマに変換します。動画の字幕・複数音声・HDRは保持しません。PDFの再保存では電子署名の有効性が失われます。保持が必要な場合は「元ファイルをZIPに」を選んでください。</p></div>
+      <div class="important-note"><strong>対応範囲について</strong><p>圧縮率はファイルによって変わります。文字中心・圧縮済みのPDFや、すでに圧縮されたJPEG・MP4・MP3は、小さくならないことがあります。PDFは小さくならなければ元ファイルを使います。</p><p>動画・音声は再生時間と同程度の処理時間が必要です。処理中はこの画面を開いたままにしてください。出力は対応ブラウザに応じてMP4／WebM、M4A／WebM音声になります。MP3形式での出力には対応していません。</p><p>画像のアニメーションは最初の1コマに変換します。動画の字幕・複数音声・HDRは保持しません。PDFの再保存では電子署名の有効性が失われます。保持が必要な場合は「元ファイルをZIPに」を選んでください。</p></div>
       <div class="action-row"><button id="start" class="primary large" type="button" disabled>まとめて圧縮する</button><button id="cancel" class="secondary" type="button" hidden>中止する</button><span id="ready-text" class="small">ファイルを選ぶと始められます</span></div>
       <div id="progress-area" hidden><div class="progress-heading"><span id="progress-text" role="status" aria-live="polite"></span><span id="progress-percent"></span></div><progress id="progress" value="0" max="100" aria-label="圧縮の進行状況"></progress><div id="media-stage" hidden><p class="small">変換中のプレビュー（音はスピーカーに出ません）</p><div id="media-host"></div><canvas id="video-canvas" aria-label="変換中の映像"></canvas></div></div>
     </section>
@@ -1175,6 +1175,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       imageFormat: $("image-format").value,
       pdfMode: $("pdf-mode").value,
       dpi: Math.round(180 - 100 * t),
+      pdfImageMax: Math.round(3600 - 2520 * t),
       videoSize: $("video-size").value === "auto" ? strength < 35 ? 1920 : strength < 70 ? 1280 : 854 : +$("video-size").value,
       fps: strength >= 75 ? 24 : 30,
       audioBits: (strength < 35 ? 192 : strength < 70 ? 128 : 64) * 1e3,
@@ -1193,7 +1194,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
     const rangeLabels = document.querySelectorAll(".range-labels span");
     rangeLabels[0].textContent = s.mode === "zip" ? "\u51E6\u7406\u901F\u5EA6\u3092\u512A\u5148" : "\u753B\u8CEA\u3092\u512A\u5148";
     rangeLabels[1].textContent = s.mode === "zip" ? "\u5727\u7E2E\u3092\u512A\u5148" : "\u5C0F\u3055\u3055\u3092\u512A\u5148";
-    $("settings-summary").textContent = s.mode === "zip" ? "\u5143\u306E\u5185\u5BB9\u3092\u5909\u3048\u305A\u306BZIP\u5316\u3002\u5727\u7E2E\u306E\u5F37\u3055\u306FZIP\u306E\u5727\u7E2E\u30EC\u30D9\u30EB\u306B\u53CD\u6620\u3055\u308C\u307E\u3059\u3002\u3059\u3067\u306B\u5727\u7E2E\u6E08\u307F\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3001\u5BB9\u91CF\u304C\u5C11\u3057\u5897\u3048\u308B\u5834\u5408\u3082\u3042\u308A\u307E\u3059\u3002" : "\u753B\u50CF\uFF1A" + (s.imageFormat === "image/png" ? "PNG\uFF08\u30B5\u30A4\u30BA\u7E2E\u5C0F\u306E\u307F\uFF09" : "\u753B\u8CEA " + Math.round(s.quality * 100) + "%") + " / \u9577\u8FBA " + (s.imageSize ? s.imageSize + " px\u307E\u3067" : "\u305D\u306E\u307E\u307E") + "\u3000\xB7\u3000PDF\uFF1A" + (s.pdfMode === "keep" ? "\u6587\u5B57\u30FB\u30EA\u30F3\u30AF\u4FDD\u6301\uFF08\u5F37\u3055\u306E\u8A2D\u5B9A\u306F\u5F71\u97FF\u3057\u307E\u305B\u3093\uFF09" : s.dpi + " dpi\u3067\u753B\u50CF\u5316") + "\u3000\xB7\u3000\u52D5\u753B\uFF1A\u9577\u8FBA " + s.videoSize + " px / " + s.fps + " fps\u307E\u3067\u3000\xB7\u3000\u97F3\u58F0\uFF1A" + s.audioBits / 1e3 + " kbps";
+    $("settings-summary").textContent = s.mode === "zip" ? "\u5143\u306E\u5185\u5BB9\u3092\u5909\u3048\u305A\u306BZIP\u5316\u3002\u5727\u7E2E\u306E\u5F37\u3055\u306FZIP\u306E\u5727\u7E2E\u30EC\u30D9\u30EB\u306B\u53CD\u6620\u3055\u308C\u307E\u3059\u3002\u3059\u3067\u306B\u5727\u7E2E\u6E08\u307F\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u3001\u5BB9\u91CF\u304C\u5C11\u3057\u5897\u3048\u308B\u5834\u5408\u3082\u3042\u308A\u307E\u3059\u3002" : "\u753B\u50CF\uFF1A" + (s.imageFormat === "image/png" ? "PNG\uFF08\u30B5\u30A4\u30BA\u7E2E\u5C0F\u306E\u307F\uFF09" : "\u753B\u8CEA " + Math.round(s.quality * 100) + "%") + " / \u9577\u8FBA " + (s.imageSize ? s.imageSize + " px\u307E\u3067" : "\u305D\u306E\u307E\u307E") + "\u3000\xB7\u3000PDF\uFF1A" + (s.pdfMode === "keep" ? "\u6587\u5B57\u30FB\u30EA\u30F3\u30AF\u3092\u6B8B\u3057\u3066\u753B\u50CF\u3092\u5727\u7E2E\uFF08\u9577\u8FBA " + s.pdfImageMax + " px\u307E\u3067\uFF09" : s.pdfMode === "lossless" ? "\u753B\u8CEA\u3092\u5909\u3048\u305A\u306B\u518D\u4FDD\u5B58" : s.dpi + " dpi\u3067\u753B\u50CF\u5316") + "\u3000\xB7\u3000\u52D5\u753B\uFF1A\u9577\u8FBA " + s.videoSize + " px / " + s.fps + " fps\u307E\u3067\u3000\xB7\u3000\u97F3\u58F0\uFF1A" + s.audioBits / 1e3 + " kbps";
     $("start").textContent = s.mode === "zip" ? "\u5143\u30D5\u30A1\u30A4\u30EB\u3092ZIP\u306B\u307E\u3068\u3081\u308B" : "\u307E\u3068\u3081\u3066\u5727\u7E2E\u3059\u308B";
     if (results.length && !busy) $("ready-text").textContent = "\u8A2D\u5B9A\u3092\u5909\u3048\u305F\u3089\u3001\u3082\u3046\u4E00\u5EA6\u5727\u7E2E\u3057\u3066\u304F\u3060\u3055\u3044";
   }
@@ -1279,11 +1280,132 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
       maxImageSize: 32e6
     };
   }
+  async function optimizePDFImages(doc, s, signal, report) {
+    const { PDFRawStream, PDFName, PDFNumber, PDFNull, PDFRef, PDFArray, PDFDict } = PDFLib;
+    const name = (key) => PDFName.of(key), objects = doc.context.enumerateIndirectObjects();
+    const masks = /* @__PURE__ */ new Set(), candidates = [];
+    for (const [ref, obj] of objects) {
+      if (!(obj instanceof PDFRawStream)) continue;
+      for (const key of ["Mask", "SMask"]) {
+        const m = obj.dict.get(name(key));
+        if (m instanceof PDFRef) masks.add(m);
+      }
+      if (obj.dict.get(name("Subtype")) === name("Image") && obj.getContentsSize() >= 8192)
+        candidates.push([ref, obj]);
+    }
+    let replaced = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      check(signal);
+      report("PDF\u5185\u306E\u753B\u50CF\u3092\u78BA\u8A8D\u4E2D " + (i + 1) + " / " + candidates.length, 0.08 + 0.78 * i / candidates.length);
+      const [ref, obj] = candidates[i], dict = obj.dict;
+      if (!masks.has(ref)) {
+        const value = (key) => dict.lookup(name(key));
+        const number = (key) => {
+          const n = value(key);
+          return n instanceof PDFNumber ? n.asNumber() : NaN;
+        };
+        const w = number("Width"), h = number("Height");
+        const cs = value("ColorSpace"), filter = value("Filter"), params = value("DecodeParms");
+        const profile = cs instanceof PDFArray && cs.size() === 2 && cs.lookup(0) === name("ICCBased") ? cs.lookup(1) : null;
+        const profileN = profile instanceof PDFRawStream ? profile.dict.lookup(name("N")) : null;
+        const iccRGB = profileN instanceof PDFNumber && profileN.asNumber() === 3 && !profile.dict.has(name("Range"));
+        const rgb = cs === name("DeviceRGB") || iccRGB, gray = cs === name("DeviceGray");
+        const dct = filter === name("DCTDecode"), flate = filter === name("FlateDecode");
+        const absent = (o) => o === void 0 || o === PDFNull;
+        const simple = absent(params) || params instanceof PDFDict && params.keys().length === 0;
+        const unsupported = ["Mask", "SMask", "ImageMask", "SMaskInData", "Decode", "Alternates", "OPI", "Matte", "ImageAlternates", "Metadata", "StructParent", "ID"].some((key) => dict.has(name(key)));
+        const dims = Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && w <= 12e3 && h <= 12e3 && w * h <= 24e6;
+        if (dims && !unsupported && number("BitsPerComponent") === 8 && (dct && (rgb || gray) && simple || (flate || absent(filter)) && (rgb || gray) && simple)) {
+          let canvas, rawCanvas;
+          try {
+            const ratio = Math.min(1, s.pdfImageMax / Math.max(w, h));
+            const dw = Math.max(1, Math.round(w * ratio)), dh = Math.max(1, Math.round(h * ratio));
+            canvas = document.createElement("canvas");
+            canvas.width = dw;
+            canvas.height = dh;
+            const ctx = canvas.getContext("2d", { alpha: false });
+            if (!ctx) throw new Error("Canvas unavailable");
+            ctx.imageSmoothingQuality = "high";
+            if (dct) {
+              const bytes2 = obj.getContents();
+              if (jpegHasSpecialMetadata(bytes2)) continue;
+              const url = URL.createObjectURL(new Blob([bytes2], { type: "image/jpeg" }));
+              try {
+                const img = new Image();
+                await eventLoad(img, "load", signal, () => {
+                  img.src = url;
+                }, 12e3);
+                if (img.naturalWidth !== w || img.naturalHeight !== h) continue;
+                ctx.drawImage(img, 0, 0, dw, dh);
+              } finally {
+                URL.revokeObjectURL(url);
+              }
+            } else {
+              if (w * h > 1e7 || w > 4096 || h > 4096) continue;
+              const channels = rgb ? 3 : 1, count = w * h * channels;
+              const pixels = flate ? fflate.unzlibSync(obj.getContents(), { out: new Uint8Array(count + 1) }) : obj.getContents();
+              if (pixels.length !== count) continue;
+              rawCanvas = document.createElement("canvas");
+              rawCanvas.width = w;
+              rawCanvas.height = h;
+              const rc = rawCanvas.getContext("2d", { alpha: false });
+              if (!rc) throw new Error("Canvas unavailable");
+              const img = rc.createImageData(w, h), rgba = img.data;
+              for (let j = 0, k = 0; j < count; j += channels, k += 4) {
+                rgba[k] = pixels[j];
+                rgba[k + 1] = pixels[j + (rgb ? 1 : 0)];
+                rgba[k + 2] = pixels[j + (rgb ? 2 : 0)];
+                rgba[k + 3] = 255;
+              }
+              rc.putImageData(img, 0, 0);
+              ctx.drawImage(rawCanvas, 0, 0, dw, dh);
+            }
+            check(signal);
+            const jpeg = await toBlob(canvas, "image/jpeg", s.quality);
+            if (jpeg.type !== "image/jpeg" || jpeg.size + 128 >= obj.getContentsSize()) continue;
+            const bytes = new Uint8Array(await jpeg.arrayBuffer());
+            check(signal);
+            const next = dict.clone();
+            next.set(name("Filter"), name("DCTDecode"));
+            if (!iccRGB) next.set(name("ColorSpace"), name("DeviceRGB"));
+            next.set(name("Width"), PDFNumber.of(dw));
+            next.set(name("Height"), PDFNumber.of(dh));
+            next.delete(name("DecodeParms"));
+            doc.context.assign(ref, PDFRawStream.of(next, bytes));
+            replaced++;
+          } catch (e) {
+            check(signal);
+          } finally {
+            if (canvas) canvas.width = canvas.height = 1;
+            if (rawCanvas) rawCanvas.width = rawCanvas.height = 1;
+            await tick();
+          }
+        }
+      }
+      if (i % 20 === 0) await tick();
+    }
+    return replaced;
+  }
+  function jpegHasSpecialMetadata(bytes) {
+    if (bytes[0] !== 255 || bytes[1] !== 216) return true;
+    for (let i = 2; i + 3 < bytes.length; ) {
+      if (bytes[i++] !== 255) return true;
+      while (bytes[i] === 255) i++;
+      const marker = bytes[i++];
+      if (marker === 218) return false;
+      if (marker === 225 || marker === 226 || marker === 238) return true;
+      if (i + 1 >= bytes.length) return true;
+      const length = bytes[i] * 256 + bytes[i + 1];
+      if (length < 2 || i + length > bytes.length) return true;
+      i += length;
+    }
+    return true;
+  }
   async function compressPDF(file, s, signal, report) {
     report("PDF\u3092\u8AAD\u307F\u8FBC\u307F\u4E2D", 0);
     const bytes = new Uint8Array(await file.arrayBuffer());
     check(signal);
-    if (s.pdfMode === "keep") {
+    if (s.pdfMode !== "raster") {
       let doc;
       try {
         doc = await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
@@ -1291,10 +1413,12 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
         throw new Error(/encrypt|password/i.test(String(e)) ? "\u6697\u53F7\u5316\u30FB\u30D1\u30B9\u30EF\u30FC\u30C9\u4ED8\u304DPDF\u306B\u306F\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002" : "PDF\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u7834\u640D\u3084\u5F62\u5F0F\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
       }
       check(signal);
-      report("\u6587\u5B57\u30FB\u30EA\u30F3\u30AF\u3092\u4FDD\u6301\u3057\u3066\u518D\u4FDD\u5B58\u4E2D", 0.5);
+      const changed = s.pdfMode === "keep" ? await optimizePDFImages(doc, s, signal, report) : 0;
+      check(signal);
+      report("PDF\u3092\u4FDD\u5B58\u4E2D", 0.9);
       const output = await doc.save({ useObjectStreams: true, objectsPerTick: 20, updateFieldAppearances: false });
       check(signal);
-      return { blob: new Blob([output], { type: "application/pdf" }), ext: "pdf", note: "\u6587\u5B57\u30FB\u30EA\u30F3\u30AF\u3092\u4FDD\u6301\u3057\u3066\u518D\u4FDD\u5B58\uFF08\u753B\u50CF\u306E\u753B\u8CEA\u306F\u5909\u66F4\u3057\u307E\u305B\u3093\uFF09" };
+      return { blob: new Blob([output], { type: "application/pdf" }), ext: "pdf", note: changed ? "\u6587\u5B57\u30FB\u30EA\u30F3\u30AF\u3092\u6B8B\u3057\u3066\u753B\u50CF " + changed + " \u70B9\u3092\u5727\u7E2E" : "\u753B\u8CEA\u3092\u5909\u3048\u305A\u306B\u518D\u4FDD\u5B58" + (s.pdfMode === "keep" ? "\uFF08\u7E2E\u3081\u3089\u308C\u308B\u753B\u50CF\u306A\u3057\uFF09" : "") };
     }
     const task = pdfjsLib.getDocument({ data: bytes, ...pdfOptions() });
     task.onPassword = () => task.destroy();
@@ -1611,7 +1735,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
             else if (item.kind === "video" || item.kind === "audio") result = await compressMedia(item.file, s, signal, report, item.kind === "video");
             else throw new Error("\u3053\u306E\u7A2E\u985E\u306F\u8EFD\u91CF\u5316\u306B\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u300C\u5143\u30D5\u30A1\u30A4\u30EB\u3092ZIP\u306B\u300D\u3092\u4F7F\u3063\u3066\u304F\u3060\u3055\u3044\u3002");
             check(signal);
-            if (s.keep && result.blob.size >= item.file.size) result = { blob: item.file, ext: extOf(item.file.name), note: "\u5C0F\u3055\u304F\u306A\u3089\u306A\u304B\u3063\u305F\u305F\u3081\u5143\u30D5\u30A1\u30A4\u30EB\u3092\u4F7F\u7528", unchanged: true };
+            if ((s.keep || item.kind === "pdf") && result.blob.size >= item.file.size) result = { blob: item.file, ext: extOf(item.file.name), note: "\u5C0F\u3055\u304F\u306A\u3089\u306A\u304B\u3063\u305F\u305F\u3081\u5143\u30D5\u30A1\u30A4\u30EB\u3092\u4F7F\u7528", unchanged: true };
             results.push({ ...item, ...result, base: safeName(stemOf(item.file.name) + s.suffix) });
           } catch (e) {
             if (signal.aborted || e.name === "AbortError") throw abortError();

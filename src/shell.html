@@ -15,7 +15,7 @@
 <div class="app">
   <header>
     <div class="brand-icon" aria-hidden="true">↓</div>
-    <div><div class="eyebrow">ちょっと便利な、学校の道具。</div><h1>ファイル圧縮君<span class="version">v1.0</span></h1></div>
+    <div><div class="eyebrow">ちょっと便利な、学校の道具。</div><h1>ファイル圧縮君<span class="version">v1.1</span></h1></div>
     <span class="privacy">● 外部通信なし</span>
   </header>
   <main>
@@ -53,15 +53,15 @@
           <div class="settings-grid">
             <label>画像の保存形式<select id="image-format"><option value="image/jpeg">JPEG（透過部分は白色）</option><option value="image/webp">WebP（透過を保持）</option><option value="image/png">PNG（画質変更なし・縮小のみ）</option></select></label>
             <label>画像の長辺の上限<select id="image-size"><option value="auto">圧縮の強さに合わせる</option><option value="0">元の大きさ</option><option value="3840">3,840 px</option><option value="2400">2,400 px</option><option value="1600">1,600 px</option><option value="1024">1,024 px</option></select></label>
-            <label>PDFの処理方法<select id="pdf-mode"><option value="keep">文字・リンクを保持（削減は控えめ）</option><option value="raster">ページを画像化（文字検索・リンクを失う）</option></select></label>
+            <label>PDFの処理方法<select id="pdf-mode"><option value="keep">文字・リンクを残して画像を圧縮（おすすめ）</option><option value="lossless">画質を変えずに再保存（縮みにくい）</option><option value="raster">ページごと画像化して圧縮（文字検索・リンクは不可）</option></select></label>
             <label>動画の長辺の上限<select id="video-size"><option value="auto">圧縮の強さに合わせる</option><option value="1920">1,920 px</option><option value="1280">1,280 px</option><option value="854">854 px</option><option value="640">640 px</option></select></label>
           </div>
-          <p id="pdf-warning" class="small warning" hidden>PDFを画像化します。文字選択・検索・リンク・フォーム・しおり・添付ファイルは引き継ぎません。必要な場合は「文字・リンクを保持」を選んでください。</p>
+          <p id="pdf-warning" class="small warning" hidden>PDFを画像化します。文字選択・検索・リンク・フォーム・しおり・添付ファイルは引き継ぎません。必要な場合は「文字・リンクを残して画像を圧縮」を選んでください。</p>
           <label class="check"><input id="keep-smaller" type="checkbox" checked>圧縮後に大きくなった場合は、元ファイルを使う</label>
         </div>
         <label class="suffix-label">保存名に付ける文字<input id="suffix" type="text" value="_圧縮" maxlength="40" autocomplete="off"><small>例：写真_圧縮.jpg。処理後に1件ずつ別名へ変更できます。</small></label>
       </fieldset>
-      <div class="important-note"><strong>対応範囲について</strong><p>圧縮率はファイルによって変わります。JPEG・MP4・MP3など、すでに圧縮されたファイルは小さくならないことがあります。</p><p>動画・音声は再生時間と同程度の処理時間が必要です。処理中はこの画面を開いたままにしてください。出力は対応ブラウザに応じてMP4／WebM、M4A／WebM音声になります。MP3形式での出力には対応していません。</p><p>画像のアニメーションは最初の1コマに変換します。動画の字幕・複数音声・HDRは保持しません。PDFの再保存では電子署名の有効性が失われます。保持が必要な場合は「元ファイルをZIPに」を選んでください。</p></div>
+      <div class="important-note"><strong>対応範囲について</strong><p>圧縮率はファイルによって変わります。文字中心・圧縮済みのPDFや、すでに圧縮されたJPEG・MP4・MP3は、小さくならないことがあります。PDFは小さくならなければ元ファイルを使います。</p><p>動画・音声は再生時間と同程度の処理時間が必要です。処理中はこの画面を開いたままにしてください。出力は対応ブラウザに応じてMP4／WebM、M4A／WebM音声になります。MP3形式での出力には対応していません。</p><p>画像のアニメーションは最初の1コマに変換します。動画の字幕・複数音声・HDRは保持しません。PDFの再保存では電子署名の有効性が失われます。保持が必要な場合は「元ファイルをZIPに」を選んでください。</p></div>
       <div class="action-row"><button id="start" class="primary large" type="button" disabled>まとめて圧縮する</button><button id="cancel" class="secondary" type="button" hidden>中止する</button><span id="ready-text" class="small">ファイルを選ぶと始められます</span></div>
       <div id="progress-area" hidden><div class="progress-heading"><span id="progress-text" role="status" aria-live="polite"></span><span id="progress-percent"></span></div><progress id="progress" value="0" max="100" aria-label="圧縮の進行状況"></progress><div id="media-stage" hidden><p class="small">変換中のプレビュー（音はスピーカーに出ません）</p><div id="media-host"></div><canvas id="video-canvas" aria-label="変換中の映像"></canvas></div></div>
     </section>

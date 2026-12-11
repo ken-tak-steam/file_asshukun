@@ -75,6 +75,7 @@
       imageSize:$('image-size').value==='auto' ? Math.round(3200-1920*t) : +$('image-size').value,
       imageFormat:$('image-format').value,
       pdfMode:$('pdf-mode').value, dpi:Math.round(180-100*t),
+      pdfImageMax:Math.round(3600-2520*t),
       videoSize:$('video-size').value==='auto' ? (strength<35?1920:strength<70?1280:854) : +$('video-size').value,
       fps:strength>=75?24:30,
       audioBits:(strength<35?192:strength<70?128:64)*1000,
@@ -92,7 +93,7 @@
     const rangeLabels=document.querySelectorAll('.range-labels span');
     rangeLabels[0].textContent=s.mode==='zip'?'処理速度を優先':'画質を優先';rangeLabels[1].textContent=s.mode==='zip'?'圧縮を優先':'小ささを優先';
     $('settings-summary').textContent=s.mode==='zip' ? '元の内容を変えずにZIP化。圧縮の強さはZIPの圧縮レベルに反映されます。すでに圧縮済みのファイルでは、容量が少し増える場合もあります。' :
-      '画像：'+(s.imageFormat==='image/png'?'PNG（サイズ縮小のみ）':'画質 '+Math.round(s.quality*100)+'%')+' / 長辺 '+(s.imageSize?s.imageSize+' pxまで':'そのまま')+'　·　PDF：'+(s.pdfMode==='keep'?'文字・リンク保持（強さの設定は影響しません）':s.dpi+' dpiで画像化')+'　·　動画：長辺 '+s.videoSize+' px / '+s.fps+' fpsまで　·　音声：'+s.audioBits/1000+' kbps';
+      '画像：'+(s.imageFormat==='image/png'?'PNG（サイズ縮小のみ）':'画質 '+Math.round(s.quality*100)+'%')+' / 長辺 '+(s.imageSize?s.imageSize+' pxまで':'そのまま')+'　·　PDF：'+(s.pdfMode==='keep'?'文字・リンクを残して画像を圧縮（長辺 '+s.pdfImageMax+' pxまで）':s.pdfMode==='lossless'?'画質を変えずに再保存':s.dpi+' dpiで画像化')+'　·　動画：長辺 '+s.videoSize+' px / '+s.fps+' fpsまで　·　音声：'+s.audioBits/1000+' kbps';
     $('start').textContent=s.mode==='zip'?'元ファイルをZIPにまとめる':'まとめて圧縮する';
     if(results.length && !busy) $('ready-text').textContent='設定を変えたら、もう一度圧縮してください';
   }
@@ -157,17 +158,131 @@
     return {BinaryDataFactory,useWorkerFetch:false,isEvalSupported:false,stopAtErrors:true,verbosity:0,
       cMapPacked:true,disableAutoFetch:true,isImageDecoderSupported:false,isOffscreenCanvasSupported:false,maxImageSize:32000000};
   }
+  // Replace opaque image streams at the same references. Page contents, OCR and
+  // annotations are not rendered or rebuilt in this mode.
+  async function optimizePDFImages(doc,s,signal,report) {
+    const {PDFRawStream,PDFName,PDFNumber,PDFNull,PDFRef,PDFArray,PDFDict}=PDFLib;
+    const name=key=>PDFName.of(key), objects=doc.context.enumerateIndirectObjects();
+    const masks=new Set(), candidates=[];
+    for(const [ref,obj] of objects) {
+      if(!(obj instanceof PDFRawStream)) continue;
+      for(const key of ['Mask','SMask']) {
+        const m=obj.dict.get(name(key));
+        if(m instanceof PDFRef) masks.add(m);
+      }
+      if(obj.dict.get(name('Subtype'))===name('Image') && obj.getContentsSize()>=8192)
+        candidates.push([ref,obj]);
+    }
+    let replaced=0;
+    for(let i=0;i<candidates.length;i++) {
+      check(signal);
+      report('PDF内の画像を確認中 '+(i+1)+' / '+candidates.length,.08+.78*i/candidates.length);
+      const [ref,obj]=candidates[i], dict=obj.dict;
+      if(!masks.has(ref)) {
+        const value=key=>dict.lookup(name(key));
+        const number=key=>{const n=value(key);return n instanceof PDFNumber?n.asNumber():NaN;};
+        const w=number('Width'),h=number('Height');
+        const cs=value('ColorSpace'), filter=value('Filter'), params=value('DecodeParms');
+        const profile=cs instanceof PDFArray && cs.size()===2 && cs.lookup(0)===name('ICCBased')?cs.lookup(1):null;
+        const profileN=profile instanceof PDFRawStream?profile.dict.lookup(name('N')):null;
+        const iccRGB=profileN instanceof PDFNumber && profileN.asNumber()===3 &&
+          !profile.dict.has(name('Range'));
+        const rgb=cs===name('DeviceRGB') || iccRGB, gray=cs===name('DeviceGray');
+        const dct=filter===name('DCTDecode'), flate=filter===name('FlateDecode');
+        const absent=o=>o===undefined || o===PDFNull;
+        const simple=absent(params) || (params instanceof PDFDict && params.keys().length===0);
+        const unsupported=['Mask','SMask','ImageMask','SMaskInData','Decode','Alternates','OPI','Matte','ImageAlternates','Metadata','StructParent','ID'].some(key=>dict.has(name(key)));
+        const dims=Number.isInteger(w)&&Number.isInteger(h)&&w>0&&h>0&&w<=12000&&h<=12000&&w*h<=24000000;
+        if(dims && !unsupported && number('BitsPerComponent')===8 &&
+          ((dct && (rgb || gray) && simple) || ((flate || absent(filter)) && (rgb || gray) && simple))) {
+          let canvas,rawCanvas;
+          try {
+            const ratio=Math.min(1,s.pdfImageMax/Math.max(w,h));
+            const dw=Math.max(1,Math.round(w*ratio)), dh=Math.max(1,Math.round(h*ratio));
+            canvas=document.createElement('canvas');canvas.width=dw;canvas.height=dh;
+            const ctx=canvas.getContext('2d',{alpha:false});
+            if(!ctx) throw new Error('Canvas unavailable');
+            ctx.imageSmoothingQuality='high';
+            if(dct) {
+              const bytes=obj.getContents();
+              // PDF ignores the camera rotation tag, but HTML images can apply it.
+              // Skip JPEGs with EXIF, embedded ICC profiles, or Adobe transforms.
+              if(jpegHasSpecialMetadata(bytes)) continue;
+              const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+              try {
+                const img=new Image();
+                await eventLoad(img,'load',signal,()=>{img.src=url;},12000);
+                if(img.naturalWidth!==w || img.naturalHeight!==h) continue;
+                ctx.drawImage(img,0,0,dw,dh);
+              } finally { URL.revokeObjectURL(url); }
+            } else {
+              if(w*h>10000000||w>4096||h>4096) continue;
+              const channels=rgb?3:1, count=w*h*channels;
+              // A fixed-size output buffer bounds allocations for malformed streams.
+              const pixels=flate?fflate.unzlibSync(obj.getContents(),{out:new Uint8Array(count+1)}):obj.getContents();
+              if(pixels.length!==count) continue;
+              // Limit full-size canvas allocation on mobile; unsupported images stay intact.
+              rawCanvas=document.createElement('canvas');rawCanvas.width=w;rawCanvas.height=h;
+              const rc=rawCanvas.getContext('2d',{alpha:false});
+              if(!rc) throw new Error('Canvas unavailable');
+              const img=rc.createImageData(w,h), rgba=img.data;
+              for(let j=0,k=0;j<count;j+=channels,k+=4) {
+                rgba[k]=pixels[j];rgba[k+1]=pixels[j+(rgb?1:0)];rgba[k+2]=pixels[j+(rgb?2:0)];rgba[k+3]=255;
+              }
+              rc.putImageData(img,0,0);ctx.drawImage(rawCanvas,0,0,dw,dh);
+            }
+            check(signal);
+            const jpeg=await toBlob(canvas,'image/jpeg',s.quality);
+            if(jpeg.type!=='image/jpeg'||jpeg.size+128>=obj.getContentsSize()) continue;
+            const bytes=new Uint8Array(await jpeg.arrayBuffer());check(signal);
+            const next=dict.clone();
+            next.set(name('Filter'),name('DCTDecode'));
+            if(!iccRGB) next.set(name('ColorSpace'),name('DeviceRGB'));
+            next.set(name('Width'),PDFNumber.of(dw));
+            next.set(name('Height'),PDFNumber.of(dh));
+            next.delete(name('DecodeParms'));
+            doc.context.assign(ref,PDFRawStream.of(next,bytes));
+            replaced++;
+          } catch(e) { check(signal); /* Unsupported or damaged image: keep original bytes. */ }
+          finally {
+            if(canvas) canvas.width=canvas.height=1;
+            if(rawCanvas) rawCanvas.width=rawCanvas.height=1;
+            await tick();
+          }
+        }
+      }
+      if(i%20===0) await tick();
+    }
+    return replaced;
+  }
+  function jpegHasSpecialMetadata(bytes) {
+    if(bytes[0]!==255||bytes[1]!==216) return true;
+    for(let i=2;i+3<bytes.length;) {
+      if(bytes[i++]!==255) return true;
+      while(bytes[i]===255) i++;
+      const marker=bytes[i++];
+      if(marker===218) return false; // Start of scan.
+      if(marker===225||marker===226||marker===238) return true;
+      if(i+1>=bytes.length) return true;
+      const length=bytes[i]*256+bytes[i+1];
+      if(length<2||i+length>bytes.length) return true;
+      i+=length;
+    }
+    return true;
+  }
   async function compressPDF(file,s,signal,report) {
     report('PDFを読み込み中',0);
     const bytes=new Uint8Array(await file.arrayBuffer()); check(signal);
-    if(s.pdfMode==='keep') {
+    if(s.pdfMode!=='raster') {
       let doc;
       try {doc=await PDFLib.PDFDocument.load(bytes,{updateMetadata:false});}
       catch(e) {throw new Error(/encrypt|password/i.test(String(e))?'暗号化・パスワード付きPDFには対応していません。':'PDFを開けませんでした。破損や形式を確認してください。');}
-      check(signal); report('文字・リンクを保持して再保存中',.5);
+      check(signal);
+      const changed=s.pdfMode==='keep'?await optimizePDFImages(doc,s,signal,report):0;
+      check(signal);report('PDFを保存中',.9);
       const output=await doc.save({useObjectStreams:true,objectsPerTick:20,updateFieldAppearances:false});
       check(signal);
-      return {blob:new Blob([output],{type:'application/pdf'}),ext:'pdf',note:'文字・リンクを保持して再保存（画像の画質は変更しません）'};
+      return {blob:new Blob([output],{type:'application/pdf'}),ext:'pdf',note:changed?'文字・リンクを残して画像 '+changed+' 点を圧縮':'画質を変えずに再保存'+(s.pdfMode==='keep'?'（縮められる画像なし）':'')};
     }
     const task=pdfjsLib.getDocument({data:bytes,...pdfOptions()});
     task.onPassword=()=>task.destroy();
@@ -326,7 +441,7 @@
             else if(item.kind==='video'||item.kind==='audio') result=await compressMedia(item.file,s,signal,report,item.kind==='video');
             else throw new Error('この種類は軽量化に対応していません。「元ファイルをZIPに」を使ってください。');
             check(signal);
-            if(s.keep && result.blob.size>=item.file.size) result={blob:item.file,ext:extOf(item.file.name),note:'小さくならなかったため元ファイルを使用',unchanged:true};
+            if((s.keep || item.kind==='pdf') && result.blob.size>=item.file.size) result={blob:item.file,ext:extOf(item.file.name),note:'小さくならなかったため元ファイルを使用',unchanged:true};
             results.push({...item,...result,base:safeName(stemOf(item.file.name)+s.suffix)});
           } catch(e) {
             if(signal.aborted || e.name==='AbortError') throw abortError();
